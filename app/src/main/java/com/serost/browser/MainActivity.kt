@@ -35,6 +35,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootLayout: FrameLayout
     private lateinit var topBar: LinearLayout
     private lateinit var catAvatarTop: ImageView
+    private lateinit var searchBarContainer: LinearLayout
+    private lateinit var btnSearchEngine: ImageView
     private lateinit var urlInput: EditText
     private lateinit var btnGo: TextView
     private lateinit var btnMute: ImageView
@@ -42,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLinkCheck: LinearLayout
     private lateinit var linkCheckDot: View
     private lateinit var linkCheckText: TextView
+    private lateinit var httpWarningBanner: TextView
     private lateinit var sandboxBanner: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var webView: WebView
@@ -56,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var isMuted = false
     private var inSandbox = false
     private var currentUrl = ""
+    private val approvedHttpHosts = mutableSetOf<String>()
 
     private val catDrawables = listOf(
         "cat_gray" to R.drawable.cat_gray,
@@ -102,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         rootLayout = findViewById(R.id.rootLayout)
         topBar = findViewById(R.id.topBar)
         catAvatarTop = findViewById(R.id.catAvatarTop)
+        searchBarContainer = findViewById(R.id.searchBarContainer)
+        btnSearchEngine = findViewById(R.id.btnSearchEngine)
         urlInput = findViewById(R.id.urlInput)
         btnGo = findViewById(R.id.btnGo)
         btnMute = findViewById(R.id.btnMute)
@@ -109,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         btnLinkCheck = findViewById(R.id.btnLinkCheck)
         linkCheckDot = findViewById(R.id.linkCheckDot)
         linkCheckText = findViewById(R.id.linkCheckText)
+        httpWarningBanner = findViewById(R.id.httpWarningBanner)
         sandboxBanner = findViewById(R.id.sandboxBanner)
         progressBar = findViewById(R.id.progressBar)
         webView = findViewById(R.id.webView)
@@ -129,9 +136,18 @@ class MainActivity : AppCompatActivity() {
         catAvatarTop.clipToOutline = true
     }
 
+    private fun updateSearchEngineIcon() {
+        val engine = prefs.getString("search_engine", "ddg") ?: "ddg"
+        val p = getCurrentPalette()
+        btnSearchEngine.setImageDrawable(SearchEngineIconDrawable(engine))
+        btnSearchEngine.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(p.surface)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebViews() {
-        // Основной WebView
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -147,7 +163,6 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = createWebClient(isSandboxClient = false)
         webView.webChromeClient = createChromeClient(isSandboxClient = false)
 
-        // Изолированный WebView (песочница для Яндекса)
         sandboxWebView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = false
@@ -168,8 +183,16 @@ class MainActivity : AppCompatActivity() {
     private fun createWebClient(isSandboxClient: Boolean) = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val target = request?.url?.toString() ?: return false
-            val shouldSandbox = isYandexUrl(target)
 
+            if (isInsecureHttpUrl(target)) {
+                val host = Uri.parse(target).host?.lowercase().orEmpty()
+                if (!approvedHttpHosts.contains(host)) {
+                    showInsecureHttpWarning(target)
+                    return true
+                }
+            }
+
+            val shouldSandbox = isYandexUrl(target)
             if (shouldSandbox && !isSandboxClient) {
                 enterSandboxAndLoad(target)
                 return true
@@ -187,6 +210,7 @@ class MainActivity : AppCompatActivity() {
             currentUrl = loaded
             urlInput.setText(loaded)
             updateLinkCheckBar(loaded)
+            httpWarningBanner.visibility = if (isInsecureHttpUrl(loaded)) View.VISIBLE else View.GONE
             progressBar.visibility = View.GONE
             if (isMuted) {
                 injectMuteScript(view)
@@ -215,6 +239,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         catAvatarTop.setOnClickListener { showIconPickerSheet() }
+        btnSearchEngine.setOnClickListener { showSearchEngineSheet() }
         btnGo.setOnClickListener { handleUrlInput() }
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -246,6 +271,7 @@ class MainActivity : AppCompatActivity() {
         btnMute.background = roundedRect(p.inputBg, 10f)
         btnSettings.setImageDrawable(GearIconDrawable(p.text))
         btnSettings.background = roundedRect(p.inputBg, 10f)
+        updateSearchEngineIcon()
     }
 
     private fun handleUrlInput() {
@@ -259,8 +285,18 @@ class MainActivity : AppCompatActivity() {
         loadTargetUrl(target)
     }
 
-    private fun loadTargetUrl(url: String) {
+    private fun loadTargetUrl(url: String, bypassHttpWarning: Boolean = false) {
+        if (!bypassHttpWarning && isInsecureHttpUrl(url)) {
+            val host = Uri.parse(url).host?.lowercase().orEmpty()
+            if (!approvedHttpHosts.contains(host)) {
+                showInsecureHttpWarning(url)
+                return
+            }
+        }
+
         updateLinkCheckBar(url)
+        httpWarningBanner.visibility = if (isInsecureHttpUrl(url)) View.VISIBLE else View.GONE
+
         if (isYandexUrl(url)) {
             enterSandboxAndLoad(url)
         } else {
@@ -269,6 +305,33 @@ class MainActivity : AppCompatActivity() {
             } else {
                 webView.loadUrl(url)
             }
+        }
+    }
+
+    private fun isInsecureHttpUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.startsWith("http://")
+    }
+
+    private fun showInsecureHttpWarning(targetUrl: String) {
+        val host = Uri.parse(targetUrl).host?.lowercase().orEmpty()
+        httpWarningBanner.visibility = View.VISIBLE
+        showSheet { container, palette ->
+            container.addView(makeTitle("Незащищённое соединение", palette))
+            container.addView(makeBody(
+                "Серость не рекомендует этот сайт, советуем включить VPN перед заходом.",
+                palette
+            ))
+            container.addView(makeBody(targetUrl, palette, isSub = true))
+            container.addView(makeButton("Вернуться назад", palette) {
+                httpWarningBanner.visibility = if (isInsecureHttpUrl(currentUrl)) View.VISIBLE else View.GONE
+                hideSheet()
+            })
+            container.addView(makeButton("Всё равно открыть", palette) {
+                if (host.isNotEmpty()) approvedHttpHosts.add(host)
+                hideSheet()
+                loadTargetUrl(targetUrl, bypassHttpWarning = true)
+            })
         }
     }
 
@@ -314,7 +377,6 @@ class MainActivity : AppCompatActivity() {
         view?.evaluateJavascript(js, null)
     }
 
-    // Проверка безопасности ссылки
     private fun analyzeUrl(url: String): Pair<Int, String> {
         if (url.isBlank()) return Color.parseColor("#6C6C78") to "Проверка ссылки: страница ещё не открыта"
         val lower = url.lowercase()
@@ -324,7 +386,7 @@ class MainActivity : AppCompatActivity() {
             hasSuspicious -> Color.parseColor("#C94A4A") to "Подозрительная ссылка: проверьте адрес вручную"
             isYandexUrl(url) -> Color.parseColor("#D49B35") to "Изолированный режим (песочница): Яндекс"
             isHttps -> Color.parseColor("#47A863") to "Защищённое соединение HTTPS"
-            else -> Color.parseColor("#C94A4A") to "Незащищённое соединение HTTP"
+            else -> Color.parseColor("#C94A4A") to "Незащищённое соединение HTTP — советуем включить VPN"
         }
     }
 
@@ -355,7 +417,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Плавное открытие и закрытие выдвижного меню
     private fun showSheet(buildContent: (LinearLayout, ThemePalette) -> Unit) {
         val palette = getCurrentPalette()
         sheetContent.removeAllViews()
@@ -390,7 +451,6 @@ class MainActivity : AppCompatActivity() {
             .withEndAction { bottomSheet.visibility = View.GONE }.start()
     }
 
-    // Окно проверки ссылки
     private fun showLinkCheckSheet() {
         showSheet { container, palette ->
             val (_, message) = analyzeUrl(currentUrl)
@@ -401,7 +461,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Главное меню настроек
     private fun showSettingsSheet() {
         showSheet { container, palette ->
             container.addView(makeTitle("Настройки", palette))
@@ -418,26 +477,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Меню выбора поисковой системы с иконками и названиями (как в Firefox)
     private fun showSearchEngineSheet() {
         showSheet { container, palette ->
+            val currentEngine = prefs.getString("search_engine", "ddg") ?: "ddg"
             container.addView(makeTitle("Поисковая система", palette))
+
             val engines = listOf(
-                "DuckDuckGo" to "ddg",
-                "Google" to "google",
-                "Яндекс (в песочнице)" to "yandex"
+                Triple("DuckDuckGo", "Приватный поиск без отслеживания", "ddg"),
+                Triple("Google", "Классический поиск Google", "google"),
+                Triple("Яндекс", "Откроется в изолированной песочнице", "yandex")
             )
-            engines.forEach { (label, key) ->
-                container.addView(makeButton(label, palette) {
-                    prefs.edit().putString("search_engine", key).apply()
-                    loadTargetUrl(getSearchHomeUrl())
-                    hideSheet()
-                })
+
+            engines.forEach { (title, subtitle, key) ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundedRect(if (key == currentEngine) palette.accent else palette.inputBg, 14f)
+                    setPadding(dp(12), dp(10), dp(14), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                    setOnClickListener {
+                        prefs.edit().putString("search_engine", key).apply()
+                        updateSearchEngineIcon()
+                        loadTargetUrl(getSearchHomeUrl())
+                        hideSheet()
+                    }
+                }
+
+                val icon = ImageView(this).apply {
+                    setImageDrawable(SearchEngineIconDrawable(key))
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                        marginEnd = dp(12)
+                    }
+                }
+
+                val textCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val titleView = TextView(this).apply {
+                    text = title
+                    setTextColor(palette.text)
+                    textSize = 15f
+                    setTypeface(typeface, Typeface.BOLD)
+                }
+
+                val subView = TextView(this).apply {
+                    text = subtitle
+                    setTextColor(palette.subText)
+                    textSize = 12f
+                }
+
+                textCol.addView(titleView)
+                textCol.addView(subView)
+                row.addView(icon)
+                row.addView(textCol)
+                container.addView(row)
             }
-            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
         }
     }
 
-    // Выбор иконки без подписей
     private fun showIconPickerSheet() {
         showSheet { container, palette ->
             container.addView(makeTitle("Иконка приложения", palette))
@@ -626,7 +729,7 @@ class MainActivity : AppCompatActivity() {
         val p = getCurrentPalette()
         rootLayout.setBackgroundColor(p.bg)
         topBar.setBackgroundColor(p.surface)
-        urlInput.background = roundedRect(p.inputBg, 14f)
+        searchBarContainer.background = roundedRect(p.inputBg, 14f)
         urlInput.setTextColor(p.text)
         urlInput.setHintTextColor(p.subText)
         btnGo.background = roundedRect(p.accent, 14f)
@@ -660,7 +763,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Вспомогательные элементы интерфейса
     private fun makeTitle(text: String, p: ThemePalette) = TextView(this).apply {
         this.text = text
         setTextColor(p.text)
@@ -718,6 +820,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * resources.displayMetrics.density
+
+    // Векторная иконка поисковой системы (без эмодзи)
+    private class SearchEngineIconDrawable(private val engine: String) : Drawable() {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = minOf(w, h) / 2f
+
+            val (bgColor, letter) = when (engine) {
+                "google" -> Color.parseColor("#4285F4") to "G"
+                "yandex" -> Color.parseColor("#FC3F1D") to "Я"
+                else -> Color.parseColor("#DE5833") to "D"
+            }
+
+            bgPaint.color = bgColor
+            canvas.drawCircle(cx, cy, r, bgPaint)
+
+            textPaint.textSize = r * 1.15f
+            val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(letter, cx, textY, textPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            bgPaint.alpha = alpha
+            textPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bgPaint.colorFilter = colorFilter
+            textPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
 
     // Векторная иконка динамика (без эмодзи)
     private class SpeakerIconDrawable(color: Int, private val muted: Boolean) : Drawable() {
