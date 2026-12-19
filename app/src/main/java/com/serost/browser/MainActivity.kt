@@ -1,12 +1,17 @@
 package com.serost.browser
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -20,23 +25,33 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var topBar: LinearLayout
+    private lateinit var topCatLogo: ImageView
     private lateinit var urlInput: EditText
     private lateinit var btnBack: TextView
     private lateinit var btnForward: TextView
+    private lateinit var btnLinkCheck: TextView
     private lateinit var btnReload: TextView
     private lateinit var btnEngine: TextView
+    private lateinit var btnProxy: TextView
+    private lateinit var btnAvatar: TextView
     private lateinit var btnGeo: TextView
     private lateinit var btnTheme: TextView
     private lateinit var btnMute: TextView
@@ -51,6 +66,7 @@ class MainActivity : AppCompatActivity() {
 
     private data class Engine(val name: String, val homeUrl: String, val searchPrefix: String, val subtitle: String)
     private data class GeoPreset(val name: String, val lat: Double, val lon: Double, val subtitle: String)
+    private data class CatAvatar(val name: String, val drawableRes: Int, val aliasName: String)
     private data class Palette(
         val name: String,
         val bg: Int,
@@ -59,7 +75,6 @@ class MainActivity : AppCompatActivity() {
         val surfaceActive: Int,
         val text: Int,
         val textMuted: Int,
-        val accent: Int,
         val border: Int
     )
 
@@ -77,56 +92,35 @@ class MainActivity : AppCompatActivity() {
         GeoPreset("Краков", 50.0647, 19.9450, "50.06, 19.95")
     )
 
-    private val palettes = listOf(
-        Palette(
-            name = "Серая",
-            bg = Color.parseColor("#18181B"),
-            bar = Color.parseColor("#202024"),
-            surface = Color.parseColor("#2C2C32"),
-            surfaceActive = Color.parseColor("#3E3E46"),
-            text = Color.parseColor("#F4F4F5"),
-            textMuted = Color.parseColor("#A1A1AA"),
-            accent = Color.parseColor("#71717A"),
-            border = Color.parseColor("#3F3F46")
-        ),
-        Palette(
-            name = "Чёрная",
-            bg = Color.parseColor("#000000"),
-            bar = Color.parseColor("#0A0A0A"),
-            surface = Color.parseColor("#161616"),
-            surfaceActive = Color.parseColor("#262626"),
-            text = Color.parseColor("#FFFFFF"),
-            textMuted = Color.parseColor("#8A8A8A"),
-            accent = Color.parseColor("#E5E5E5"),
-            border = Color.parseColor("#262626")
-        ),
-        Palette(
-            name = "Белая",
-            bg = Color.parseColor("#F4F4F5"),
-            bar = Color.parseColor("#FFFFFF"),
-            surface = Color.parseColor("#ECECEF"),
-            surfaceActive = Color.parseColor("#DDDDE2"),
-            text = Color.parseColor("#111827"),
-            textMuted = Color.parseColor("#6B7280"),
-            accent = Color.parseColor("#18181B"),
-            border = Color.parseColor("#D4D4D8")
-        ),
-        Palette(
-            name = "Красная",
-            bg = Color.parseColor("#1A0A0C"),
-            bar = Color.parseColor("#240E11"),
-            surface = Color.parseColor("#34151A"),
-            surfaceActive = Color.parseColor("#4C1F26"),
-            text = Color.parseColor("#FEE2E2"),
-            textMuted = Color.parseColor("#FCA5A5"),
-            accent = Color.parseColor("#EF4444"),
-            border = Color.parseColor("#5C222B")
-        )
+    private val avatars = listOf(
+        CatAvatar("Серый", R.drawable.cat_gray, "com.serost.browser.IconGray"),
+        CatAvatar("Чёрно-белый", R.drawable.cat_tuxedo, "com.serost.browser.IconTuxedo"),
+        CatAvatar("Белый", R.drawable.cat_white, "com.serost.browser.IconWhite"),
+        CatAvatar("Полосатый", R.drawable.cat_tabby, "com.serost.browser.IconTabby"),
+        CatAvatar("Рыжий", R.drawable.cat_ginger, "com.serost.browser.IconGinger"),
+        CatAvatar("Голубоглазый", R.drawable.cat_blue_eyes, "com.serost.browser.IconBlueEyes"),
+        CatAvatar("Зелёный", R.drawable.cat_green, "com.serost.browser.IconGreen"),
+        CatAvatar("Трёхцветный", R.drawable.cat_calico, "com.serost.browser.IconCalico"),
+        CatAvatar("Сиамский", R.drawable.cat_siamese, "com.serost.browser.IconSiamese"),
+        CatAvatar("Пятнистый", R.drawable.cat_spotted, "com.serost.browser.IconSpotted")
     )
+
+    private val palettes = listOf(
+        Palette("Серая", Color.parseColor("#18181B"), Color.parseColor("#202024"), Color.parseColor("#2C2C32"), Color.parseColor("#3E3E46"), Color.parseColor("#F4F4F5"), Color.parseColor("#A1A1AA"), Color.parseColor("#3F3F46")),
+        Palette("Чёрная", Color.parseColor("#000000"), Color.parseColor("#0A0A0A"), Color.parseColor("#161616"), Color.parseColor("#262626"), Color.parseColor("#FFFFFF"), Color.parseColor("#8A8A8A"), Color.parseColor("#262626")),
+        Palette("Белая", Color.parseColor("#F4F4F5"), Color.parseColor("#FFFFFF"), Color.parseColor("#ECECEF"), Color.parseColor("#DDDDE2"), Color.parseColor("#111827"), Color.parseColor("#6B7280"), Color.parseColor("#D4D4D8")),
+        Palette("Красная", Color.parseColor("#1A0A0C"), Color.parseColor("#240E11"), Color.parseColor("#34151A"), Color.parseColor("#4C1F26"), Color.parseColor("#FEE2E2"), Color.parseColor("#FCA5A5"), Color.parseColor("#5C222B"))
+    )
+
+    private val proxySchemes = listOf("off", "socks5", "http", "https")
+    private val proxyLabels = listOf("Выключен", "SOCKS5", "HTTP", "HTTPS")
 
     private var currentEngineIndex = 0
     private var currentGeoIndex = 2
     private var currentThemeIndex = 0
+    private var currentAvatarIndex = 0
+    private var currentProxyType = 0
+    private var currentProxyAddress = ""
     private var isMuted = false
     private var isSheetOpen = false
 
@@ -139,12 +133,18 @@ class MainActivity : AppCompatActivity() {
         currentEngineIndex = prefs.getInt("engine", 0).coerceIn(engines.indices)
         currentGeoIndex = prefs.getInt("geo", 2).coerceIn(geoPresets.indices)
         currentThemeIndex = prefs.getInt("theme", 0).coerceIn(palettes.indices)
+        currentAvatarIndex = prefs.getInt("avatar", 0).coerceIn(avatars.indices)
+        currentProxyType = prefs.getInt("proxy_type", 0).coerceIn(proxySchemes.indices)
+        currentProxyAddress = prefs.getString("proxy_addr", "") ?: ""
         isMuted = prefs.getBoolean("muted", false)
 
         bindViews()
+        setupLogoShape()
         setupWebView()
         setupActions()
         applyTheme()
+        applyAvatarVisual()
+        applyProxyIfNeeded(showToast = false)
         updateChips()
 
         webView.loadUrl(engines[currentEngineIndex].homeUrl)
@@ -163,11 +163,15 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         rootContainer = findViewById(R.id.rootContainer)
         topBar = findViewById(R.id.topBar)
+        topCatLogo = findViewById(R.id.topCatLogo)
         urlInput = findViewById(R.id.urlInput)
         btnBack = findViewById(R.id.btnBack)
         btnForward = findViewById(R.id.btnForward)
+        btnLinkCheck = findViewById(R.id.btnLinkCheck)
         btnReload = findViewById(R.id.btnReload)
         btnEngine = findViewById(R.id.btnEngine)
+        btnProxy = findViewById(R.id.btnProxy)
+        btnAvatar = findViewById(R.id.btnAvatar)
         btnGeo = findViewById(R.id.btnGeo)
         btnTheme = findViewById(R.id.btnTheme)
         btnMute = findViewById(R.id.btnMute)
@@ -179,6 +183,19 @@ class MainActivity : AppCompatActivity() {
         sheetCard = findViewById(R.id.sheetCard)
         sheetTitle = findViewById(R.id.sheetTitle)
         sheetItemsContainer = findViewById(R.id.sheetItemsContainer)
+    }
+
+    private fun setupLogoShape() {
+        topCatLogo.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        topCatLogo.clipToOutline = true
+        topCatLogo.setOnClickListener {
+            animateTap(it)
+            showAvatarSheet()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -215,15 +232,13 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    return false
-                }
-                return true
+                return !(url.startsWith("http://") || url.startsWith("https://"))
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url != null) {
                     urlInput.setText(url)
+                    updateLinkBadge(url)
                     injectGeoSpoof(url)
                     if (isMuted) injectMute(true)
                 }
@@ -232,6 +247,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (url != null) {
                     urlInput.setText(url)
+                    updateLinkBadge(url)
                     injectGeoSpoof(url)
                     injectMute(isMuted)
                 }
@@ -255,6 +271,11 @@ class MainActivity : AppCompatActivity() {
             webView.reload()
         }
 
+        btnLinkCheck.setOnClickListener {
+            animateTap(it)
+            showLinkCheckSheet(webView.url ?: urlInput.text.toString())
+        }
+
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 navigateInput(urlInput.text.toString())
@@ -276,6 +297,16 @@ class MainActivity : AppCompatActivity() {
                 updateChips()
                 webView.loadUrl(engines[idx].homeUrl)
             }
+        }
+
+        btnProxy.setOnClickListener {
+            animateTap(it)
+            showProxySheet()
+        }
+
+        btnAvatar.setOnClickListener {
+            animateTap(it)
+            showAvatarSheet()
         }
 
         btnGeo.setOnClickListener {
@@ -321,13 +352,8 @@ class MainActivity : AppCompatActivity() {
             webView.loadUrl(engines[currentEngineIndex].homeUrl)
         }
 
-        sheetOverlay.setOnClickListener {
-            hideSheet()
-        }
-
-        sheetCard.setOnClickListener {
-            // Prevent tap inside card from closing overlay
-        }
+        sheetOverlay.setOnClickListener { hideSheet() }
+        sheetCard.setOnClickListener { }
     }
 
     private fun navigateInput(raw: String) {
@@ -340,28 +366,116 @@ class MainActivity : AppCompatActivity() {
             else -> engines[currentEngineIndex].searchPrefix +
                 URLEncoder.encode(text, StandardCharsets.UTF_8.name())
         }
+        updateLinkBadge(url)
         webView.loadUrl(url)
     }
 
-    private fun showSheet(
-        title: String,
-        items: List<Pair<String, String>>,
-        selectedIndex: Int,
-        onSelect: (Int) -> Unit
-    ) {
-        val p = palettes[currentThemeIndex]
-        sheetTitle.text = title
-        sheetTitle.setTextColor(p.textMuted)
-        sheetCard.background = makeRounded(p.bar, dp(20), p.border, dp(1))
-        sheetCard.elevation = dp(18).toFloat()
+    private fun analyzeUrl(rawUrl: String): Triple<String, Int, List<String>> {
+        val url = rawUrl.trim()
+        if (url.isEmpty()) return Triple("?", Color.parseColor("#6B7280"), listOf("Адрес пустой"))
+        val uri = try { Uri.parse(url) } catch (_: Exception) { null }
+        val scheme = uri?.scheme?.lowercase() ?: ""
+        val host = uri?.host?.lowercase() ?: ""
+        val notes = mutableListOf<String>()
+        var risk = 0
 
-        sheetItemsContainer.removeAllViews()
-        items.forEachIndexed { index, (label, subtitle) ->
-            val selected = index == selectedIndex
+        if (scheme == "https") {
+            notes.add("Шифрование: HTTPS (защищено)")
+        } else {
+            notes.add("Шифрование: HTTP (незащищено)")
+            risk += 1
+        }
+
+        if (host.isEmpty()) {
+            notes.add("Домен не распознан")
+            risk += 1
+        } else {
+            notes.add("Домен: $host")
+            if (host.contains("xn--")) {
+                notes.add("Внимание: обнаружен punycode (возможна подмена символов)")
+                risk += 2
+            }
+            if (host.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$"))) {
+                notes.add("Внимание: переход по голому IP-адресу")
+                risk += 2
+            }
+            if (host.split(".").size >= 5) {
+                notes.add("Внимание: слишком много поддоменов")
+                risk += 1
+            }
+        }
+
+        if (url.contains("@")) {
+            notes.add("Риск: символ @ в ссылке может скрывать настоящий сайт")
+            risk += 2
+        }
+
+        val shorteners = listOf("bit.ly", "tinyurl.com", "clck.ru", "t.co", "goo.gl", "cutt.ly")
+        if (shorteners.any { host == it || host.endsWith(".$it") }) {
+            notes.add("Внимание: сокращённая ссылка, конечный адрес скрыт")
+            risk += 1
+        }
+
+        return when {
+            risk >= 2 -> Triple("!", Color.parseColor("#DC2626"), notes)
+            risk == 1 -> Triple("~", Color.parseColor("#D97706"), notes)
+            else -> Triple("OK", Color.parseColor("#059669"), notes)
+        }
+    }
+
+    private fun updateLinkBadge(url: String) {
+        val (label, color, _) = analyzeUrl(url)
+        btnLinkCheck.text = label
+        btnLinkCheck.setTextColor(Color.WHITE)
+        btnLinkCheck.background = makeRounded(color, dp(12), color, dp(1))
+    }
+
+    private fun showLinkCheckSheet(url: String) {
+        val p = palettes[currentThemeIndex]
+        val (badge, color, notes) = analyzeUrl(url)
+        prepareSheet("Проверка ссылки")
+
+        val statusBox = TextView(this).apply {
+            text = when (badge) {
+                "OK" -> "Статус: ссылка выглядит безопасной"
+                "~" -> "Статус: есть предупреждения"
+                "!" -> "Статус: подозрительная ссылка"
+                else -> "Статус: нет данных"
+            }
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            paint.isFakeBoldText = true
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeRounded(color, dp(14), color, dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        sheetItemsContainer.addView(statusBox)
+
+        notes.forEach { note ->
+            val tv = TextView(this).apply {
+                text = "• $note"
+                textSize = 13f
+                setTextColor(p.text)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+            }
+            sheetItemsContainer.addView(tv)
+        }
+        animateSheetIn()
+    }
+
+    private fun showAvatarSheet() {
+        val p = palettes[currentThemeIndex]
+        prepareSheet("Аватарка и иконка браузера")
+
+        avatars.forEachIndexed { index, avatar ->
+            val selected = index == currentAvatarIndex
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setPadding(dp(10), dp(8), dp(12), dp(8))
                 background = makeRounded(
                     if (selected) p.surfaceActive else Color.TRANSPARENT,
                     dp(14),
@@ -371,37 +485,42 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(6)
-                }
+                ).apply { bottomMargin = dp(6) }
                 setOnClickListener {
                     animateTap(it)
                     hideSheet()
-                    onSelect(index)
+                    currentAvatarIndex = index
+                    savePrefs()
+                    applyAvatarVisual()
+                    applyLauncherIcon(index)
+                    updateChips()
                 }
             }
 
-            val textCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val img = ImageView(this).apply {
+                setImageResource(avatar.drawableRes)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                    marginEnd = dp(12)
+                }
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setOval(0, 0, view.width, view.height)
+                    }
+                }
+                clipToOutline = true
             }
 
-            val titleTv = TextView(this).apply {
-                text = label
+            val tv = TextView(this).apply {
+                text = avatar.name
                 textSize = 15f
                 setTextColor(p.text)
                 paint.isFakeBoldText = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
 
-            val subTv = TextView(this).apply {
-                text = subtitle
-                textSize = 12f
-                setTextColor(p.textMuted)
-            }
-
-            textCol.addView(titleTv)
-            textCol.addView(subTv)
-            row.addView(textCol)
+            row.addView(img)
+            row.addView(tv)
 
             if (selected) {
                 val badge = TextView(this).apply {
@@ -417,6 +536,220 @@ class MainActivity : AppCompatActivity() {
             sheetItemsContainer.addView(row)
         }
 
+        animateSheetIn()
+    }
+
+    private fun applyAvatarVisual() {
+        topCatLogo.setImageResource(avatars[currentAvatarIndex].drawableRes)
+    }
+
+    private fun applyLauncherIcon(selectedIndex: Int) {
+        avatars.forEachIndexed { idx, avatar ->
+            val state = if (idx == selectedIndex) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, avatar.aliasName),
+                state,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+        Toast.makeText(this, "Иконка обновлена (может смениться через несколько секунд)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showProxySheet() {
+        val p = palettes[currentThemeIndex]
+        prepareSheet("Настройки прокси (SOCKS5 / HTTP)")
+
+        var tempType = currentProxyType
+        val addrInput = EditText(this).apply {
+            hint = "host:port (например 127.0.0.1:1080)"
+            setText(currentProxyAddress)
+            setTextColor(p.text)
+            setHintTextColor(p.textMuted)
+            textSize = 14f
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeRounded(p.surface, dp(14), p.border, dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        sheetItemsContainer.addView(addrInput)
+
+        val rows = mutableListOf<LinearLayout>()
+        proxyLabels.forEachIndexed { idx, label ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener {
+                    tempType = idx
+                    rows.forEachIndexed { rIdx, r ->
+                        val active = rIdx == tempType
+                        r.background = makeRounded(
+                            if (active) p.surfaceActive else Color.TRANSPARENT,
+                            dp(14),
+                            if (active) p.border else Color.TRANSPARENT,
+                            if (active) dp(1) else 0
+                        )
+                    }
+                }
+            }
+            val active = idx == tempType
+            row.background = makeRounded(
+                if (active) p.surfaceActive else Color.TRANSPARENT,
+                dp(14),
+                if (active) p.border else Color.TRANSPARENT,
+                if (active) dp(1) else 0
+            )
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 15f
+                setTextColor(p.text)
+                paint.isFakeBoldText = true
+            }
+            row.addView(tv)
+            rows.add(row)
+            sheetItemsContainer.addView(row)
+        }
+
+        val applyBtn = TextView(this).apply {
+            text = "Применить прокси"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeRounded(Color.parseColor("#2563EB"), dp(14), Color.parseColor("#3B82F6"), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+            setOnClickListener {
+                currentProxyType = tempType
+                currentProxyAddress = addrInput.text.toString().trim()
+                savePrefs()
+                applyProxyIfNeeded(showToast = true)
+                updateChips()
+                hideSheet()
+            }
+        }
+        sheetItemsContainer.addView(applyBtn)
+
+        animateSheetIn()
+    }
+
+    private fun applyProxyIfNeeded(showToast: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            if (showToast) Toast.makeText(this, "Это устройство не поддерживает WebView прокси", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        val controller = ProxyController.getInstance()
+        if (currentProxyType == 0 || currentProxyAddress.isEmpty()) {
+            controller.clearProxyOverride(executor) {
+                if (showToast) runOnUiThread {
+                    Toast.makeText(this, "Прокси выключен", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+        val scheme = proxySchemes[currentProxyType]
+        val rule = "$scheme://$currentProxyAddress"
+        val config = ProxyConfig.Builder()
+            .addProxyRule(rule)
+            .addDirect()
+            .build()
+        try {
+            controller.setProxyOverride(config, executor) {
+                if (showToast) runOnUiThread {
+                    Toast.makeText(this, "Прокси активен: $rule", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (e: Exception) {
+            if (showToast) Toast.makeText(this, "Ошибка адреса прокси", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showSheet(
+        title: String,
+        items: List<Pair<String, String>>,
+        selectedIndex: Int,
+        onSelect: (Int) -> Unit
+    ) {
+        val p = palettes[currentThemeIndex]
+        prepareSheet(title)
+        items.forEachIndexed { index, (label, subtitle) ->
+            val selected = index == selectedIndex
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = makeRounded(
+                    if (selected) p.surfaceActive else Color.TRANSPARENT,
+                    dp(14),
+                    if (selected) p.border else Color.TRANSPARENT,
+                    if (selected) dp(1) else 0
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener {
+                    animateTap(it)
+                    hideSheet()
+                    onSelect(index)
+                }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(this).apply {
+                text = label
+                textSize = 15f
+                setTextColor(p.text)
+                paint.isFakeBoldText = true
+            })
+            textCol.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(p.textMuted)
+            })
+            row.addView(textCol)
+
+            if (selected) {
+                row.addView(TextView(this).apply {
+                    text = "Выбрано"
+                    textSize = 11f
+                    setTextColor(p.text)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    background = makeRounded(p.surface, dp(10), p.border, dp(1))
+                })
+            }
+            sheetItemsContainer.addView(row)
+        }
+        animateSheetIn()
+    }
+
+    private fun prepareSheet(title: String) {
+        val p = palettes[currentThemeIndex]
+        sheetTitle.text = title
+        sheetTitle.setTextColor(p.textMuted)
+        sheetCard.background = makeRounded(p.bar, dp(20), p.border, dp(1))
+        sheetCard.elevation = dp(18).toFloat()
+        sheetItemsContainer.removeAllViews()
+    }
+
+    private fun animateSheetIn() {
         isSheetOpen = true
         sheetOverlay.visibility = View.VISIBLE
         sheetOverlay.alpha = 0f
@@ -424,38 +757,15 @@ class MainActivity : AppCompatActivity() {
         sheetCard.translationY = -dp(18).toFloat()
         sheetCard.scaleX = 0.94f
         sheetCard.scaleY = 0.94f
-
-        sheetOverlay.animate()
-            .alpha(1f)
-            .setDuration(180)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-
-        sheetCard.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(220)
-            .setInterpolator(DecelerateInterpolator(1.6f))
-            .start()
+        sheetOverlay.animate().alpha(1f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+        sheetCard.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(DecelerateInterpolator(1.6f)).start()
     }
 
     private fun hideSheet() {
         if (!isSheetOpen) return
         isSheetOpen = false
-        sheetCard.animate()
-            .alpha(0f)
-            .translationY(-dp(12).toFloat())
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .setDuration(150)
-            .start()
-        sheetOverlay.animate()
-            .alpha(0f)
-            .setDuration(160)
-            .withEndAction { sheetOverlay.visibility = View.GONE }
-            .start()
+        sheetCard.animate().alpha(0f).translationY(-dp(12).toFloat()).scaleX(0.96f).scaleY(0.96f).setDuration(150).start()
+        sheetOverlay.animate().alpha(0f).setDuration(160).withEndAction { sheetOverlay.visibility = View.GONE }.start()
     }
 
     private fun applyTheme() {
@@ -464,31 +774,37 @@ class MainActivity : AppCompatActivity() {
         topBar.setBackgroundColor(p.bar)
         window.statusBarColor = p.bar
         window.navigationBarColor = p.bar
-
         urlInput.background = makeRounded(p.surface, dp(20), p.border, dp(1))
         urlInput.setTextColor(p.text)
         urlInput.setHintTextColor(p.textMuted)
-
         listOf(btnBack, btnForward, btnReload).forEach {
             it.background = makeRounded(p.surface, dp(12), p.border, dp(1))
             it.setTextColor(p.text)
         }
-
         updateChips()
     }
 
     private fun updateChips() {
         val p = palettes[currentThemeIndex]
         btnEngine.text = "${engines[currentEngineIndex].name}  v"
+        btnProxy.text = if (currentProxyType == 0 || currentProxyAddress.isEmpty()) {
+            "Прокси: ВЫКЛ"
+        } else {
+            "Прокси: ${proxyLabels[currentProxyType]}"
+        }
+        btnAvatar.text = "Ава: ${avatars[currentAvatarIndex].name}"
         btnGeo.text = "Гео: ${geoPresets[currentGeoIndex].name}  v"
         btnTheme.text = "Тема: ${palettes[currentThemeIndex].name}  v"
         btnMute.text = if (isMuted) "Звук: ВЫКЛ" else "Звук: ВКЛ"
 
-        listOf(btnEngine, btnGeo, btnTheme, btnWipe).forEach {
+        listOf(btnEngine, btnProxy, btnAvatar, btnGeo, btnTheme, btnWipe).forEach {
             it.background = makeRounded(p.surface, dp(17), p.border, dp(1))
             it.setTextColor(p.text)
         }
-
+        if (currentProxyType != 0 && currentProxyAddress.isNotEmpty()) {
+            btnProxy.background = makeRounded(Color.parseColor("#1D4ED8"), dp(17), Color.parseColor("#3B82F6"), dp(1))
+            btnProxy.setTextColor(Color.WHITE)
+        }
         if (isMuted) {
             btnMute.background = makeRounded(Color.parseColor("#991B1B"), dp(17), Color.parseColor("#EF4444"), dp(1))
             btnMute.setTextColor(Color.WHITE)
@@ -546,12 +862,7 @@ class MainActivity : AppCompatActivity() {
         view.animate().cancel()
         view.scaleX = 0.94f
         view.scaleY = 0.94f
-        view.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(140)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        view.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun makeRounded(fillColor: Int, radiusPx: Int, strokeColor: Int, strokePx: Int): GradientDrawable {
@@ -563,9 +874,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun hideKeyboard() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -577,6 +886,9 @@ class MainActivity : AppCompatActivity() {
             .putInt("engine", currentEngineIndex)
             .putInt("geo", currentGeoIndex)
             .putInt("theme", currentThemeIndex)
+            .putInt("avatar", currentAvatarIndex)
+            .putInt("proxy_type", currentProxyType)
+            .putString("proxy_addr", currentProxyAddress)
             .putBoolean("muted", isMuted)
             .apply()
     }
