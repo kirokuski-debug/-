@@ -1,33 +1,13 @@
-name: Build Serost Browser APK
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: serost-browser-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Rename cat icons
+        run: |
+          cd app/src/main/res/drawable
+          [ -f "IMG_20261219_114336_915.jpg" ] && mv "IMG_20261219_114336_915.jpg" "cat_gray.jpg" || true
+          [ -f "IMG_20261219_114337_059.jpg" ] && mv "IMG_20261219_114337_059.jpg" "cat_tuxedo.jpg" || true
+          [ -f "IMG_20261219_114344_569.jpg" ] && mv "IMG_20261219_114344_569.jpg" "cat_white.jpg" || true
+          [ -f "IMG_20261219_114344_644.jpg" ] && mv "IMG_20261219_114344_644.jpg" "cat_tabby.jpg" || true
+          [ -f "IMG_20261219_114344_843.jpg" ] && mv "IMG_20261219_114344_843.jpg" "cat_ginger.jpg" || true
+          [ -f "IMG_20261219_114344_937.jpg" ] && mv "IMG_20261219_114344_937.jpg" "cat_blue_eyes.jpg" || true
+          [ -f "IMG_20261219_114344_992.jpg" ] && mv "IMG_20261219_114344_992.jpg" "cat_green.jpg" || true
+          [ -f "IMG_20261219_114345_193.jpg" ] && mv "IMG_20261219_114345_193.jpg" "cat_calico.jpg" || true
+          [ -f "IMG_20261219_114345_334.jpg" ] && mv "IMG_20261219_114345_334.jpg" "cat_siamese.jpg" || true
+          [ -f "IMG_20261219_114345_578.jpg" ] && mv "IMG_20261219_114345_578.jpg" "cat_spotted.jpg" || true
