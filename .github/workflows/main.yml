@@ -38,6 +38,20 @@ jobs:
           [ -f "IMG_20261219_114345_334.jpg" ] && mv "IMG_20261219_114345_334.jpg" "cat_siamese.jpg" || true
           [ -f "IMG_20261219_114345_578.jpg" ] && mv "IMG_20261219_114345_578.jpg" "cat_spotted.jpg" || true
 
+      - name: Generate full-bleed adaptive icons
+        run: |
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          for cat in cat_gray cat_tuxedo cat_white cat_tabby cat_ginger cat_blue_eyes cat_green cat_calico cat_siamese cat_spotted; do
+            cat > "app/src/main/res/mipmap-anydpi-v26/ic_${cat}.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/${cat}" />
+              <foreground android:drawable="@android:color/transparent" />
+          </adaptive-icon>
+          EOF
+          done
+          sed -i 's|@drawable/cat_|@mipmap/ic_cat_|g' app/src/main/AndroidManifest.xml
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
