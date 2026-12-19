@@ -5,906 +5,680 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Outline
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
-import android.webkit.GeolocationPermissions
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebStorage
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import android.webkit.*
+import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var rootContainer: FrameLayout
+    private lateinit var rootLayout: FrameLayout
     private lateinit var topBar: LinearLayout
-    private lateinit var topCatLogo: ImageView
-    private lateinit var urlInput: EditText
-    private lateinit var btnBack: TextView
-    private lateinit var btnForward: TextView
     private lateinit var btnLinkCheck: TextView
-    private lateinit var btnReload: TextView
-    private lateinit var btnEngine: TextView
-    private lateinit var btnProxy: TextView
-    private lateinit var btnAvatar: TextView
-    private lateinit var btnGeo: TextView
-    private lateinit var btnTheme: TextView
+    private lateinit var urlInput: EditText
+    private lateinit var btnGo: TextView
     private lateinit var btnMute: TextView
-    private lateinit var btnWipe: TextView
+    private lateinit var btnSettings: TextView
+    private lateinit var sandboxBanner: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var webView: WebView
+    private lateinit var sandboxWebView: WebView
+    private lateinit var sheetOverlay: View
+    private lateinit var bottomSheet: ScrollView
+    private lateinit var sheetContent: LinearLayout
 
-    private lateinit var sheetOverlay: FrameLayout
-    private lateinit var sheetCard: LinearLayout
-    private lateinit var sheetTitle: TextView
-    private lateinit var sheetItemsContainer: LinearLayout
+    private val prefs by lazy { getSharedPreferences("serost_prefs", Context.MODE_PRIVATE) }
+    private val smoothInterpolator = DecelerateInterpolator(2.0f)
 
-    private data class Engine(val name: String, val homeUrl: String, val searchPrefix: String, val subtitle: String)
-    private data class GeoPreset(val name: String, val lat: Double, val lon: Double, val subtitle: String)
-    private data class CatAvatar(val name: String, val drawableRes: Int, val aliasName: String)
-    private data class Palette(
-        val name: String,
-        val bg: Int,
-        val bar: Int,
-        val surface: Int,
-        val surfaceActive: Int,
-        val text: Int,
-        val textMuted: Int,
-        val border: Int
-    )
-
-    private val engines = listOf(
-        Engine("DuckDuckGo", "https://duckduckgo.com", "https://duckduckgo.com/?q=", "Приватный поиск"),
-        Engine("Google", "https://www.google.com", "https://www.google.com/search?q=", "Быстрая выдача"),
-        Engine("Яндекс", "https://ya.ru", "https://ya.ru/search/?text=", "Авто-гео: Россия")
-    )
-
-    private val geoPresets = listOf(
-        GeoPreset("Луганск", 48.5740, 39.3078, "48.57, 39.31"),
-        GeoPreset("Крым", 44.9521, 34.1024, "44.95, 34.10"),
-        GeoPreset("Москва", 55.7558, 37.6173, "55.76, 37.62"),
-        GeoPreset("Брест", 52.0976, 23.7341, "52.10, 23.73"),
-        GeoPreset("Краков", 50.0647, 19.9450, "50.06, 19.95")
-    )
-
-    private val avatars = listOf(
-        CatAvatar("Серый", R.drawable.cat_gray, "com.serost.browser.IconGray"),
-        CatAvatar("Чёрно-белый", R.drawable.cat_tuxedo, "com.serost.browser.IconTuxedo"),
-        CatAvatar("Белый", R.drawable.cat_white, "com.serost.browser.IconWhite"),
-        CatAvatar("Полосатый", R.drawable.cat_tabby, "com.serost.browser.IconTabby"),
-        CatAvatar("Рыжий", R.drawable.cat_ginger, "com.serost.browser.IconGinger"),
-        CatAvatar("Голубоглазый", R.drawable.cat_blue_eyes, "com.serost.browser.IconBlueEyes"),
-        CatAvatar("Зелёный", R.drawable.cat_green, "com.serost.browser.IconGreen"),
-        CatAvatar("Трёхцветный", R.drawable.cat_calico, "com.serost.browser.IconCalico"),
-        CatAvatar("Сиамский", R.drawable.cat_siamese, "com.serost.browser.IconSiamese"),
-        CatAvatar("Пятнистый", R.drawable.cat_spotted, "com.serost.browser.IconSpotted")
-    )
-
-    private val palettes = listOf(
-        Palette("Серая", Color.parseColor("#18181B"), Color.parseColor("#202024"), Color.parseColor("#2C2C32"), Color.parseColor("#3E3E46"), Color.parseColor("#F4F4F5"), Color.parseColor("#A1A1AA"), Color.parseColor("#3F3F46")),
-        Palette("Чёрная", Color.parseColor("#000000"), Color.parseColor("#0A0A0A"), Color.parseColor("#161616"), Color.parseColor("#262626"), Color.parseColor("#FFFFFF"), Color.parseColor("#8A8A8A"), Color.parseColor("#262626")),
-        Palette("Белая", Color.parseColor("#F4F4F5"), Color.parseColor("#FFFFFF"), Color.parseColor("#ECECEF"), Color.parseColor("#DDDDE2"), Color.parseColor("#111827"), Color.parseColor("#6B7280"), Color.parseColor("#D4D4D8")),
-        Palette("Красная", Color.parseColor("#1A0A0C"), Color.parseColor("#240E11"), Color.parseColor("#34151A"), Color.parseColor("#4C1F26"), Color.parseColor("#FEE2E2"), Color.parseColor("#FCA5A5"), Color.parseColor("#5C222B"))
-    )
-
-    private val proxySchemes = listOf("off", "socks5", "http", "https")
-    private val proxyLabels = listOf("Выключен", "SOCKS5", "HTTP", "HTTPS")
-
-    private var currentEngineIndex = 0
-    private var currentGeoIndex = 2
-    private var currentThemeIndex = 0
-    private var currentAvatarIndex = 0
-    private var currentProxyType = 0
-    private var currentProxyAddress = ""
     private var isMuted = false
-    private var isSheetOpen = false
+    private var inSandbox = false
+    private var currentUrl = ""
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private val catDrawables = listOf(
+        "cat_gray" to R.drawable.cat_gray,
+        "cat_tuxedo" to R.drawable.cat_tuxedo,
+        "cat_white" to R.drawable.cat_white,
+        "cat_tabby" to R.drawable.cat_tabby,
+        "cat_ginger" to R.drawable.cat_ginger,
+        "cat_blue_eyes" to R.drawable.cat_blue_eyes,
+        "cat_green" to R.drawable.cat_green,
+        "cat_calico" to R.drawable.cat_calico,
+        "cat_siamese" to R.drawable.cat_siamese,
+        "cat_spotted" to R.drawable.cat_spotted
+    )
+
+    private val yandexDomains = listOf(
+        "yandex.", "ya.ru", "dzen.ru", "kinopoisk.ru", "yastatic.net"
+    )
+
+    data class ThemePalette(
+        val bg: Int,
+        val surface: Int,
+        val inputBg: Int,
+        val text: Int,
+        val subText: Int,
+        val accent: Int
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val prefs = getSharedPreferences("serost_prefs", Context.MODE_PRIVATE)
-        currentEngineIndex = prefs.getInt("engine", 0).coerceIn(engines.indices)
-        currentGeoIndex = prefs.getInt("geo", 2).coerceIn(geoPresets.indices)
-        currentThemeIndex = prefs.getInt("theme", 0).coerceIn(palettes.indices)
-        currentAvatarIndex = prefs.getInt("avatar", 0).coerceIn(avatars.indices)
-        currentProxyType = prefs.getInt("proxy_type", 0).coerceIn(proxySchemes.indices)
-        currentProxyAddress = prefs.getString("proxy_addr", "") ?: ""
-        isMuted = prefs.getBoolean("muted", false)
-
         bindViews()
-        setupLogoShape()
-        setupWebView()
-        setupActions()
-        applyTheme()
-        applyAvatarVisual()
-        applyProxyIfNeeded(showToast = false)
-        updateChips()
+        setupWebViews()
+        setupListeners()
+        applyTheme(prefs.getString("theme", "gray") ?: "gray")
+        applySavedProxy()
 
-        webView.loadUrl(engines[currentEngineIndex].homeUrl)
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    isSheetOpen -> hideSheet()
-                    webView.canGoBack() -> webView.goBack()
-                    else -> finish()
-                }
-            }
-        })
+        val startUrl = getSearchHomeUrl()
+        loadTargetUrl(startUrl)
     }
 
     private fun bindViews() {
-        rootContainer = findViewById(R.id.rootContainer)
+        rootLayout = findViewById(R.id.rootLayout)
         topBar = findViewById(R.id.topBar)
-        topCatLogo = findViewById(R.id.topCatLogo)
-        urlInput = findViewById(R.id.urlInput)
-        btnBack = findViewById(R.id.btnBack)
-        btnForward = findViewById(R.id.btnForward)
         btnLinkCheck = findViewById(R.id.btnLinkCheck)
-        btnReload = findViewById(R.id.btnReload)
-        btnEngine = findViewById(R.id.btnEngine)
-        btnProxy = findViewById(R.id.btnProxy)
-        btnAvatar = findViewById(R.id.btnAvatar)
-        btnGeo = findViewById(R.id.btnGeo)
-        btnTheme = findViewById(R.id.btnTheme)
+        urlInput = findViewById(R.id.urlInput)
+        btnGo = findViewById(R.id.btnGo)
         btnMute = findViewById(R.id.btnMute)
-        btnWipe = findViewById(R.id.btnWipe)
+        btnSettings = findViewById(R.id.btnSettings)
+        sandboxBanner = findViewById(R.id.sandboxBanner)
         progressBar = findViewById(R.id.progressBar)
         webView = findViewById(R.id.webView)
-
+        sandboxWebView = findViewById(R.id.sandboxWebView)
         sheetOverlay = findViewById(R.id.sheetOverlay)
-        sheetCard = findViewById(R.id.sheetCard)
-        sheetTitle = findViewById(R.id.sheetTitle)
-        sheetItemsContainer = findViewById(R.id.sheetItemsContainer)
-    }
-
-    private fun setupLogoShape() {
-        topCatLogo.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setOval(0, 0, view.width, view.height)
-            }
-        }
-        topCatLogo.clipToOutline = true
-        topCatLogo.setOnClickListener {
-            animateTap(it)
-            showAvatarSheet()
-        }
+        bottomSheet = findViewById(R.id.bottomSheet)
+        sheetContent = findViewById(R.id.sheetContent)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val settings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.setGeolocationEnabled(true)
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-        settings.safeBrowsingEnabled = false
+    private fun setupWebViews() {
+        // Основной WebView
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = false
+            setGeolocationEnabled(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        webView.webViewClient = createWebClient(isSandboxClient = false)
+        webView.webChromeClient = createChromeClient(isSandboxClient = false)
 
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Изолированный WebView (песочница для Яндекса)
+        sandboxWebView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = false
+            databaseEnabled = false
+            saveFormData = false
+            setGeolocationEnabled(false)
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(sandboxWebView, false)
+        sandboxWebView.webViewClient = createWebClient(isSandboxClient = true)
+        sandboxWebView.webChromeClient = createChromeClient(isSandboxClient = true)
+    }
 
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                progressBar.progress = newProgress
-                progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+    private fun createWebClient(isSandboxClient: Boolean) = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val target = request?.url?.toString() ?: return false
+            val shouldSandbox = isYandexUrl(target)
+
+            if (shouldSandbox && !isSandboxClient) {
+                enterSandboxAndLoad(target)
+                return true
             }
-
-            override fun onGeolocationPermissionsShowPrompt(
-                origin: String?,
-                callback: GeolocationPermissions.Callback?
-            ) {
-                callback?.invoke(origin, true, false)
+            if (!shouldSandbox && isSandboxClient && (target.startsWith("http://") || target.startsWith("https://"))) {
+                exitSandboxAndLoad(target)
+                return true
             }
+            return false
         }
 
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val url = request?.url?.toString() ?: return false
-                return !(url.startsWith("http://") || url.startsWith("https://"))
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                if (url != null) {
-                    urlInput.setText(url)
-                    updateLinkBadge(url)
-                    injectGeoSpoof(url)
-                    if (isMuted) injectMute(true)
-                }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                if (url != null) {
-                    urlInput.setText(url)
-                    updateLinkBadge(url)
-                    injectGeoSpoof(url)
-                    injectMute(isMuted)
-                }
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            val loaded = url ?: return
+            currentUrl = loaded
+            urlInput.setText(loaded)
+            updateLinkCheckBadge(loaded)
+            progressBar.visibility = View.GONE
+            if (isMuted) {
+                injectMuteScript(view)
             }
         }
     }
 
-    private fun setupActions() {
-        btnBack.setOnClickListener {
-            animateTap(it)
-            if (webView.canGoBack()) webView.goBack()
+    private fun createChromeClient(isSandboxClient: Boolean) = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+            progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            progressBar.progress = newProgress
         }
 
-        btnForward.setOnClickListener {
-            animateTap(it)
-            if (webView.canGoForward()) webView.goForward()
+        override fun onGeolocationPermissionsShowPrompt(
+            origin: String?,
+            callback: GeolocationPermissions.Callback?
+        ) {
+            if (isSandboxClient) {
+                callback?.invoke(origin, false, false)
+            } else {
+                val geoMode = prefs.getString("geo_mode", "off") ?: "off"
+                callback?.invoke(origin, geoMode != "off", false)
+            }
         }
+    }
 
-        btnReload.setOnClickListener {
-            animateTap(it)
-            webView.reload()
-        }
-
-        btnLinkCheck.setOnClickListener {
-            animateTap(it)
-            showLinkCheckSheet(webView.url ?: urlInput.text.toString())
-        }
-
+    private fun setupListeners() {
+        btnGo.setOnClickListener { handleUrlInput() }
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                navigateInput(urlInput.text.toString())
+                handleUrlInput()
                 true
-            } else {
-                false
-            }
-        }
-
-        btnEngine.setOnClickListener {
-            animateTap(it)
-            showSheet(
-                title = "Поисковая система",
-                items = engines.map { eng -> eng.name to eng.subtitle },
-                selectedIndex = currentEngineIndex
-            ) { idx ->
-                currentEngineIndex = idx
-                savePrefs()
-                updateChips()
-                webView.loadUrl(engines[idx].homeUrl)
-            }
-        }
-
-        btnProxy.setOnClickListener {
-            animateTap(it)
-            showProxySheet()
-        }
-
-        btnAvatar.setOnClickListener {
-            animateTap(it)
-            showAvatarSheet()
-        }
-
-        btnGeo.setOnClickListener {
-            animateTap(it)
-            showSheet(
-                title = "Подмена геолокации",
-                items = geoPresets.map { g -> g.name to g.subtitle },
-                selectedIndex = currentGeoIndex
-            ) { idx ->
-                currentGeoIndex = idx
-                savePrefs()
-                updateChips()
-                injectGeoSpoof(webView.url ?: "")
-                webView.reload()
-            }
-        }
-
-        btnTheme.setOnClickListener {
-            animateTap(it)
-            showSheet(
-                title = "Тема оформления",
-                items = palettes.map { p -> p.name to "Интерфейс и кнопки" },
-                selectedIndex = currentThemeIndex
-            ) { idx ->
-                currentThemeIndex = idx
-                savePrefs()
-                applyTheme()
-                updateChips()
-            }
+            } else false
         }
 
         btnMute.setOnClickListener {
-            animateTap(it)
             isMuted = !isMuted
-            savePrefs()
-            updateChips()
-            injectMute(isMuted)
+            btnMute.text = if (isMuted) "🔇" else "🔊"
+            val active = if (inSandbox) sandboxWebView else webView
+            if (isMuted) {
+                injectMuteScript(active)
+                Toast.makeText(this, "Звук на странице выключен", Toast.LENGTH_SHORT).show()
+            } else {
+                active.reload()
+            }
         }
 
-        btnWipe.setOnClickListener {
-            animateTap(it)
-            clearBrowserData()
-            webView.loadUrl(engines[currentEngineIndex].homeUrl)
-        }
-
+        btnLinkCheck.setOnClickListener { showLinkCheckSheet() }
+        btnSettings.setOnClickListener { showSettingsSheet() }
         sheetOverlay.setOnClickListener { hideSheet() }
-        sheetCard.setOnClickListener { }
     }
 
-    private fun navigateInput(raw: String) {
-        val text = raw.trim()
-        if (text.isEmpty()) return
-        hideKeyboard()
-        val url = when {
-            text.startsWith("http://") || text.startsWith("https://") -> text
-            text.contains(".") && !text.contains(" ") -> "https://$text"
-            else -> engines[currentEngineIndex].searchPrefix +
-                URLEncoder.encode(text, StandardCharsets.UTF_8.name())
+    private fun handleUrlInput() {
+        val raw = urlInput.text.toString().trim()
+        if (raw.isEmpty()) return
+        val target = when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.contains(".") && !raw.contains(" ") -> "https://$raw"
+            else -> buildSearchUrl(raw)
         }
-        updateLinkBadge(url)
+        loadTargetUrl(target)
+    }
+
+    private fun loadTargetUrl(url: String) {
+        updateLinkCheckBadge(url)
+        if (isYandexUrl(url)) {
+            enterSandboxAndLoad(url)
+        } else {
+            if (inSandbox) {
+                exitSandboxAndLoad(url)
+            } else {
+                webView.loadUrl(url)
+            }
+        }
+    }
+
+    private fun isYandexUrl(url: String): Boolean {
+        val host = Uri.parse(url).host?.lowercase() ?: return false
+        return yandexDomains.any { host.contains(it) }
+    }
+
+    private fun enterSandboxAndLoad(url: String) {
+        inSandbox = true
+        webView.visibility = View.GONE
+        sandboxWebView.visibility = View.VISIBLE
+        sandboxBanner.visibility = View.VISIBLE
+        sandboxWebView.loadUrl(url)
+    }
+
+    private fun exitSandboxAndLoad(url: String) {
+        inSandbox = false
+        clearSandboxData()
+        sandboxWebView.visibility = View.GONE
+        sandboxBanner.visibility = View.GONE
+        webView.visibility = View.VISIBLE
         webView.loadUrl(url)
     }
 
-    private fun analyzeUrl(rawUrl: String): Triple<String, Int, List<String>> {
-        val url = rawUrl.trim()
-        if (url.isEmpty()) return Triple("?", Color.parseColor("#6B7280"), listOf("Адрес пустой"))
-        val uri = try { Uri.parse(url) } catch (_: Exception) { null }
-        val scheme = uri?.scheme?.lowercase() ?: ""
-        val host = uri?.host?.lowercase() ?: ""
-        val notes = mutableListOf<String>()
-        var risk = 0
-
-        if (scheme == "https") {
-            notes.add("Шифрование: HTTPS (защищено)")
-        } else {
-            notes.add("Шифрование: HTTP (незащищено)")
-            risk += 1
-        }
-
-        if (host.isEmpty()) {
-            notes.add("Домен не распознан")
-            risk += 1
-        } else {
-            notes.add("Домен: $host")
-            if (host.contains("xn--")) {
-                notes.add("Внимание: обнаружен punycode (возможна подмена символов)")
-                risk += 2
-            }
-            if (host.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$"))) {
-                notes.add("Внимание: переход по голому IP-адресу")
-                risk += 2
-            }
-            if (host.split(".").size >= 5) {
-                notes.add("Внимание: слишком много поддоменов")
-                risk += 1
-            }
-        }
-
-        if (url.contains("@")) {
-            notes.add("Риск: символ @ в ссылке может скрывать настоящий сайт")
-            risk += 2
-        }
-
-        val shorteners = listOf("bit.ly", "tinyurl.com", "clck.ru", "t.co", "goo.gl", "cutt.ly")
-        if (shorteners.any { host == it || host.endsWith(".$it") }) {
-            notes.add("Внимание: сокращённая ссылка, конечный адрес скрыт")
-            risk += 1
-        }
-
-        return when {
-            risk >= 2 -> Triple("!", Color.parseColor("#DC2626"), notes)
-            risk == 1 -> Triple("~", Color.parseColor("#D97706"), notes)
-            else -> Triple("OK", Color.parseColor("#059669"), notes)
-        }
+    private fun clearSandboxData() {
+        sandboxWebView.stopLoading()
+        sandboxWebView.loadUrl("about:blank")
+        sandboxWebView.clearCache(true)
+        sandboxWebView.clearHistory()
+        sandboxWebView.clearFormData()
     }
 
-    private fun updateLinkBadge(url: String) {
-        val (label, color, _) = analyzeUrl(url)
-        btnLinkCheck.text = label
-        btnLinkCheck.setTextColor(Color.WHITE)
-        btnLinkCheck.background = makeRounded(color, dp(12), color, dp(1))
-    }
-
-    private fun showLinkCheckSheet(url: String) {
-        val p = palettes[currentThemeIndex]
-        val (badge, color, notes) = analyzeUrl(url)
-        prepareSheet("Проверка ссылки")
-
-        val statusBox = TextView(this).apply {
-            text = when (badge) {
-                "OK" -> "Статус: ссылка выглядит безопасной"
-                "~" -> "Статус: есть предупреждения"
-                "!" -> "Статус: подозрительная ссылка"
-                else -> "Статус: нет данных"
-            }
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            paint.isFakeBoldText = true
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = makeRounded(color, dp(14), color, dp(1))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        sheetItemsContainer.addView(statusBox)
-
-        notes.forEach { note ->
-            val tv = TextView(this).apply {
-                text = "• $note"
-                textSize = 13f
-                setTextColor(p.text)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-            }
-            sheetItemsContainer.addView(tv)
-        }
-        animateSheetIn()
-    }
-
-    private fun showAvatarSheet() {
-        val p = palettes[currentThemeIndex]
-        prepareSheet("Аватарка и иконка браузера")
-
-        avatars.forEachIndexed { index, avatar ->
-            val selected = index == currentAvatarIndex
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(12), dp(8))
-                background = makeRounded(
-                    if (selected) p.surfaceActive else Color.TRANSPARENT,
-                    dp(14),
-                    if (selected) p.border else Color.TRANSPARENT,
-                    if (selected) dp(1) else 0
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-                setOnClickListener {
-                    animateTap(it)
-                    hideSheet()
-                    currentAvatarIndex = index
-                    savePrefs()
-                    applyAvatarVisual()
-                    applyLauncherIcon(index)
-                    updateChips()
-                }
-            }
-
-            val img = ImageView(this).apply {
-                setImageResource(avatar.drawableRes)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                    marginEnd = dp(12)
-                }
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        outline.setOval(0, 0, view.width, view.height)
-                    }
-                }
-                clipToOutline = true
-            }
-
-            val tv = TextView(this).apply {
-                text = avatar.name
-                textSize = 15f
-                setTextColor(p.text)
-                paint.isFakeBoldText = true
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            row.addView(img)
-            row.addView(tv)
-
-            if (selected) {
-                val badge = TextView(this).apply {
-                    text = "Выбрано"
-                    textSize = 11f
-                    setTextColor(p.text)
-                    setPadding(dp(10), dp(4), dp(10), dp(4))
-                    background = makeRounded(p.surface, dp(10), p.border, dp(1))
-                }
-                row.addView(badge)
-            }
-
-            sheetItemsContainer.addView(row)
-        }
-
-        animateSheetIn()
-    }
-
-    private fun applyAvatarVisual() {
-        topCatLogo.setImageResource(avatars[currentAvatarIndex].drawableRes)
-    }
-
-    private fun applyLauncherIcon(selectedIndex: Int) {
-        avatars.forEachIndexed { idx, avatar ->
-            val state = if (idx == selectedIndex) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
-            packageManager.setComponentEnabledSetting(
-                ComponentName(this, avatar.aliasName),
-                state,
-                PackageManager.DONT_KILL_APP
-            )
-        }
-        Toast.makeText(this, "Иконка обновлена (может смениться через несколько секунд)", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun showProxySheet() {
-        val p = palettes[currentThemeIndex]
-        prepareSheet("Настройки прокси (SOCKS5 / HTTP)")
-
-        var tempType = currentProxyType
-        val addrInput = EditText(this).apply {
-            hint = "host:port (например 127.0.0.1:1080)"
-            setText(currentProxyAddress)
-            setTextColor(p.text)
-            setHintTextColor(p.textMuted)
-            textSize = 14f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = makeRounded(p.surface, dp(14), p.border, dp(1))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        sheetItemsContainer.addView(addrInput)
-
-        val rows = mutableListOf<LinearLayout>()
-        proxyLabels.forEachIndexed { idx, label ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-                setOnClickListener {
-                    tempType = idx
-                    rows.forEachIndexed { rIdx, r ->
-                        val active = rIdx == tempType
-                        r.background = makeRounded(
-                            if (active) p.surfaceActive else Color.TRANSPARENT,
-                            dp(14),
-                            if (active) p.border else Color.TRANSPARENT,
-                            if (active) dp(1) else 0
-                        )
-                    }
-                }
-            }
-            val active = idx == tempType
-            row.background = makeRounded(
-                if (active) p.surfaceActive else Color.TRANSPARENT,
-                dp(14),
-                if (active) p.border else Color.TRANSPARENT,
-                if (active) dp(1) else 0
-            )
-            val tv = TextView(this).apply {
-                text = label
-                textSize = 15f
-                setTextColor(p.text)
-                paint.isFakeBoldText = true
-            }
-            row.addView(tv)
-            rows.add(row)
-            sheetItemsContainer.addView(row)
-        }
-
-        val applyBtn = TextView(this).apply {
-            text = "Применить прокси"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            paint.isFakeBoldText = true
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = makeRounded(Color.parseColor("#2563EB"), dp(14), Color.parseColor("#3B82F6"), dp(1))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            setOnClickListener {
-                currentProxyType = tempType
-                currentProxyAddress = addrInput.text.toString().trim()
-                savePrefs()
-                applyProxyIfNeeded(showToast = true)
-                updateChips()
-                hideSheet()
-            }
-        }
-        sheetItemsContainer.addView(applyBtn)
-
-        animateSheetIn()
-    }
-
-    private fun applyProxyIfNeeded(showToast: Boolean) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            if (showToast) Toast.makeText(this, "Это устройство не поддерживает WebView прокси", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val executor = Executors.newSingleThreadExecutor()
-        val controller = ProxyController.getInstance()
-        if (currentProxyType == 0 || currentProxyAddress.isEmpty()) {
-            controller.clearProxyOverride(executor) {
-                if (showToast) runOnUiThread {
-                    Toast.makeText(this, "Прокси выключен", Toast.LENGTH_SHORT).show()
-                }
-            }
-            return
-        }
-        val scheme = proxySchemes[currentProxyType]
-        val rule = "$scheme://$currentProxyAddress"
-        val config = ProxyConfig.Builder()
-            .addProxyRule(rule)
-            .addDirect()
-            .build()
-        try {
-            controller.setProxyOverride(config, executor) {
-                if (showToast) runOnUiThread {
-                    Toast.makeText(this, "Прокси активен: $rule", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } catch (e: Exception) {
-            if (showToast) Toast.makeText(this, "Ошибка адреса прокси", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun showSheet(
-        title: String,
-        items: List<Pair<String, String>>,
-        selectedIndex: Int,
-        onSelect: (Int) -> Unit
-    ) {
-        val p = palettes[currentThemeIndex]
-        prepareSheet(title)
-        items.forEachIndexed { index, (label, subtitle) ->
-            val selected = index == selectedIndex
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = makeRounded(
-                    if (selected) p.surfaceActive else Color.TRANSPARENT,
-                    dp(14),
-                    if (selected) p.border else Color.TRANSPARENT,
-                    if (selected) dp(1) else 0
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-                setOnClickListener {
-                    animateTap(it)
-                    hideSheet()
-                    onSelect(index)
-                }
-            }
-
-            val textCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            textCol.addView(TextView(this).apply {
-                text = label
-                textSize = 15f
-                setTextColor(p.text)
-                paint.isFakeBoldText = true
-            })
-            textCol.addView(TextView(this).apply {
-                text = subtitle
-                textSize = 12f
-                setTextColor(p.textMuted)
-            })
-            row.addView(textCol)
-
-            if (selected) {
-                row.addView(TextView(this).apply {
-                    text = "Выбрано"
-                    textSize = 11f
-                    setTextColor(p.text)
-                    setPadding(dp(10), dp(4), dp(10), dp(4))
-                    background = makeRounded(p.surface, dp(10), p.border, dp(1))
-                })
-            }
-            sheetItemsContainer.addView(row)
-        }
-        animateSheetIn()
-    }
-
-    private fun prepareSheet(title: String) {
-        val p = palettes[currentThemeIndex]
-        sheetTitle.text = title
-        sheetTitle.setTextColor(p.textMuted)
-        sheetCard.background = makeRounded(p.bar, dp(20), p.border, dp(1))
-        sheetCard.elevation = dp(18).toFloat()
-        sheetItemsContainer.removeAllViews()
-    }
-
-    private fun animateSheetIn() {
-        isSheetOpen = true
-        sheetOverlay.visibility = View.VISIBLE
-        sheetOverlay.alpha = 0f
-        sheetCard.alpha = 0f
-        sheetCard.translationY = -dp(18).toFloat()
-        sheetCard.scaleX = 0.94f
-        sheetCard.scaleY = 0.94f
-        sheetOverlay.animate().alpha(1f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
-        sheetCard.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(DecelerateInterpolator(1.6f)).start()
-    }
-
-    private fun hideSheet() {
-        if (!isSheetOpen) return
-        isSheetOpen = false
-        sheetCard.animate().alpha(0f).translationY(-dp(12).toFloat()).scaleX(0.96f).scaleY(0.96f).setDuration(150).start()
-        sheetOverlay.animate().alpha(0f).setDuration(160).withEndAction { sheetOverlay.visibility = View.GONE }.start()
-    }
-
-    private fun applyTheme() {
-        val p = palettes[currentThemeIndex]
-        rootContainer.setBackgroundColor(p.bg)
-        topBar.setBackgroundColor(p.bar)
-        window.statusBarColor = p.bar
-        window.navigationBarColor = p.bar
-        urlInput.background = makeRounded(p.surface, dp(20), p.border, dp(1))
-        urlInput.setTextColor(p.text)
-        urlInput.setHintTextColor(p.textMuted)
-        listOf(btnBack, btnForward, btnReload).forEach {
-            it.background = makeRounded(p.surface, dp(12), p.border, dp(1))
-            it.setTextColor(p.text)
-        }
-        updateChips()
-    }
-
-    private fun updateChips() {
-        val p = palettes[currentThemeIndex]
-        btnEngine.text = "${engines[currentEngineIndex].name}  v"
-        btnProxy.text = if (currentProxyType == 0 || currentProxyAddress.isEmpty()) {
-            "Прокси: ВЫКЛ"
-        } else {
-            "Прокси: ${proxyLabels[currentProxyType]}"
-        }
-        btnAvatar.text = "Ава: ${avatars[currentAvatarIndex].name}"
-        btnGeo.text = "Гео: ${geoPresets[currentGeoIndex].name}  v"
-        btnTheme.text = "Тема: ${palettes[currentThemeIndex].name}  v"
-        btnMute.text = if (isMuted) "Звук: ВЫКЛ" else "Звук: ВКЛ"
-
-        listOf(btnEngine, btnProxy, btnAvatar, btnGeo, btnTheme, btnWipe).forEach {
-            it.background = makeRounded(p.surface, dp(17), p.border, dp(1))
-            it.setTextColor(p.text)
-        }
-        if (currentProxyType != 0 && currentProxyAddress.isNotEmpty()) {
-            btnProxy.background = makeRounded(Color.parseColor("#1D4ED8"), dp(17), Color.parseColor("#3B82F6"), dp(1))
-            btnProxy.setTextColor(Color.WHITE)
-        }
-        if (isMuted) {
-            btnMute.background = makeRounded(Color.parseColor("#991B1B"), dp(17), Color.parseColor("#EF4444"), dp(1))
-            btnMute.setTextColor(Color.WHITE)
-        } else {
-            btnMute.background = makeRounded(p.surface, dp(17), p.border, dp(1))
-            btnMute.setTextColor(p.text)
-        }
-    }
-
-    private fun injectGeoSpoof(url: String) {
-        val isYandex = url.contains("yandex.", ignoreCase = true) || url.contains("ya.ru", ignoreCase = true)
-        val preset = if (isYandex) geoPresets[2] else geoPresets[currentGeoIndex]
+    private fun injectMuteScript(view: WebView?) {
         val js = """
             (function() {
-                const coords = {
-                    latitude: ${preset.lat},
-                    longitude: ${preset.lon},
-                    accuracy: 25,
-                    altitude: null,
-                    altitudeAccuracy: null,
-                    heading: null,
-                    speed: null
-                };
-                const fakePos = { coords: coords, timestamp: Date.now() };
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition = function(ok) {
-                        if (typeof ok === 'function') ok(fakePos);
-                    };
-                    navigator.geolocation.watchPosition = function(ok) {
-                        if (typeof ok === 'function') ok(fakePos);
-                        return 1;
-                    };
-                    navigator.geolocation.clearWatch = function() {};
-                }
-            })();
-        """.trimIndent()
-        webView.evaluateJavascript(js, null)
-    }
-
-    private fun injectMute(muted: Boolean) {
-        val state = if (muted) "true" else "false"
-        val js = """
-            (function() {
-                window.__serostMuted = $state;
-                document.querySelectorAll('audio, video').forEach(function(el) {
-                    el.muted = window.__serostMuted;
-                    el.volume = window.__serostMuted ? 0 : 1;
+                document.querySelectorAll('video, audio').forEach(function(el) {
+                    el.muted = true;
+                    el.volume = 0;
                 });
             })();
         """.trimIndent()
-        webView.evaluateJavascript(js, null)
+        view?.evaluateJavascript(js, null)
     }
 
-    private fun animateTap(view: View) {
-        view.animate().cancel()
-        view.scaleX = 0.94f
-        view.scaleY = 0.94f
-        view.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
-    }
-
-    private fun makeRounded(fillColor: Int, radiusPx: Int, strokeColor: Int, strokePx: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx.toFloat()
-            setColor(fillColor)
-            if (strokePx > 0) setStroke(strokePx, strokeColor)
+    // Проверка безопасности ссылки
+    private fun analyzeUrl(url: String): Pair<String, String> {
+        if (url.isBlank()) return "—" to "Адрес не указан."
+        val lower = url.lowercase()
+        val isHttps = lower.startsWith("https://")
+        val hasSuspicious = listOf("xn--", "free-robux", "login-verify", "bit.ly").any { lower.contains(it) }
+        return when {
+            hasSuspicious -> "!" to "Подозрительная ссылка: проверьте домен вручную."
+            isYandexUrl(url) -> "П" to "Открыто в изолированном режиме (песочница)."
+            isHttps -> "✓" to "Используется защищённое соединение HTTPS."
+            else -> "!" to "Незащищённое соединение HTTP."
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun hideKeyboard() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(urlInput.windowToken, 0)
+    private fun updateLinkCheckBadge(url: String) {
+        val (symbol, _) = analyzeUrl(url)
+        btnLinkCheck.text = symbol
+        val bgColor = when (symbol) {
+            "✓" -> Color.parseColor("#2E6F40")
+            "П" -> Color.parseColor("#7D5A1E")
+            "!" -> Color.parseColor("#8B2C2C")
+            else -> Color.parseColor("#44444D")
+        }
+        btnLinkCheck.background = roundedRect(bgColor, 10f)
     }
 
-    private fun savePrefs() {
-        getSharedPreferences("serost_prefs", Context.MODE_PRIVATE).edit()
-            .putInt("engine", currentEngineIndex)
-            .putInt("geo", currentGeoIndex)
-            .putInt("theme", currentThemeIndex)
-            .putInt("avatar", currentAvatarIndex)
-            .putInt("proxy_type", currentProxyType)
-            .putString("proxy_addr", currentProxyAddress)
-            .putBoolean("muted", isMuted)
-            .apply()
+    private fun getSearchHomeUrl(): String = when (prefs.getString("search_engine", "ddg")) {
+        "google" -> "https://www.google.com"
+        "yandex" -> "https://ya.ru"
+        else -> "https://duckduckgo.com"
     }
 
-    private fun clearBrowserData() {
+    private fun buildSearchUrl(query: String): String {
+        val encoded = Uri.encode(query)
+        return when (prefs.getString("search_engine", "ddg")) {
+            "google" -> "https://www.google.com/search?q=$encoded"
+            "yandex" -> "https://yandex.ru/search/?text=$encoded"
+            else -> "https://duckduckgo.com/?q=$encoded"
+        }
+    }
+
+    // Плавное открытие и закрытие выдвижного меню
+    private fun showSheet(buildContent: (LinearLayout, ThemePalette) -> Unit) {
+        val palette = getCurrentPalette()
+        sheetContent.removeAllViews()
+        sheetContent.background = roundedTopRect(palette.surface, 22f)
+        buildContent(sheetContent, palette)
+
+        sheetOverlay.visibility = View.VISIBLE
+        bottomSheet.visibility = View.VISIBLE
+
+        sheetOverlay.animate().cancel()
+        bottomSheet.animate().cancel()
+
+        sheetOverlay.alpha = 0f
+        sheetOverlay.animate().alpha(1f).setDuration(220).setInterpolator(smoothInterpolator).start()
+
+        bottomSheet.translationY = 180f
+        bottomSheet.alpha = 0f
+        bottomSheet.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(280)
+            .setInterpolator(smoothInterpolator)
+            .start()
+    }
+
+    private fun hideSheet() {
+        sheetOverlay.animate().alpha(0f).setDuration(180).setInterpolator(smoothInterpolator)
+            .withEndAction { sheetOverlay.visibility = View.GONE }.start()
+
+        bottomSheet.animate().translationY(140f).alpha(0f).setDuration(200)
+            .setInterpolator(smoothInterpolator)
+            .withEndAction { bottomSheet.visibility = View.GONE }.start()
+    }
+
+    // Окно проверки ссылки
+    private fun showLinkCheckSheet() {
+        showSheet { container, palette ->
+            val (_, message) = analyzeUrl(currentUrl)
+            container.addView(makeTitle("Проверка ссылки", palette))
+            container.addView(makeBody(currentUrl.ifBlank { "Страница ещё не открыта" }, palette, isSub = true))
+            container.addView(makeBody(message, palette))
+            container.addView(makeButton("Закрыть", palette) { hideSheet() })
+        }
+    }
+
+    // Главное меню настроек
+    private fun showSettingsSheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Настройки", palette))
+            container.addView(makeButton("Поисковая система", palette) { showSearchEngineSheet() })
+            container.addView(makeButton("Иконка приложения", palette) { showIconPickerSheet() })
+            container.addView(makeButton("Тема оформления", palette) { showThemeSheet() })
+            container.addView(makeButton("Геолокация", palette) { showGeoSheet() })
+            container.addView(makeButton("Прокси-сервер", palette) { showProxySheet() })
+            container.addView(makeButton("Очистить данные сейчас", palette) {
+                clearAllData()
+                Toast.makeText(this, "Данные и кэш очищены", Toast.LENGTH_SHORT).show()
+                hideSheet()
+            })
+        }
+    }
+
+    private fun showSearchEngineSheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Поисковая система", palette))
+            val engines = listOf(
+                "DuckDuckGo" to "ddg",
+                "Google" to "google",
+                "Яндекс (в песочнице)" to "yandex"
+            )
+            engines.forEach { (label, key) ->
+                container.addView(makeButton(label, palette) {
+                    prefs.edit().putString("search_engine", key).apply()
+                    loadTargetUrl(getSearchHomeUrl())
+                    hideSheet()
+                })
+            }
+            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
+        }
+    }
+
+    // Выбор иконки без подписей
+    private fun showIconPickerSheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Иконка приложения", palette))
+
+            val columns = 5
+            var rowLayout: LinearLayout? = null
+            catDrawables.forEachIndexed { index, (catId, resId) ->
+                if (index % columns == 0) {
+                    rowLayout = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(10) }
+                    }
+                    container.addView(rowLayout)
+                }
+
+                val iconView = ImageView(this).apply {
+                    setImageResource(resId)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    val size = dp(56)
+                    layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                        marginStart = dp(4)
+                        marginEnd = dp(4)
+                    }
+                    background = roundedRect(palette.inputBg, 14f)
+                    clipToOutline = true
+                    setOnClickListener {
+                        prefs.edit().putString("selected_icon", catId).apply()
+                        switchLauncherIcon(catId)
+                        Toast.makeText(this@MainActivity, "Иконка обновлена", Toast.LENGTH_SHORT).show()
+                        hideSheet()
+                    }
+                }
+                rowLayout?.addView(iconView)
+            }
+
+            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
+        }
+    }
+
+    private fun switchLauncherIcon(selectedCatId: String) {
+        val pm = packageManager
+        catDrawables.forEach { (catId, _) ->
+            val aliasName = "$packageName.${catId.split("_").joinToString("") { it.replaceFirstChar(Char::uppercase) }}"
+            try {
+                pm.setComponentEnabledSetting(
+                    ComponentName(this, aliasName),
+                    if (catId == selectedCatId) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            } catch (_: Exception) {
+                // Имя псевдонима должно совпадать с AndroidManifest.xml
+            }
+        }
+    }
+
+    private fun showThemeSheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Тема оформления", palette))
+            listOf(
+                "Серая" to "gray",
+                "Чёрная" to "black",
+                "Белая" to "white",
+                "Красная" to "red"
+            ).forEach { (label, key) ->
+                container.addView(makeButton(label, palette) {
+                    prefs.edit().putString("theme", key).apply()
+                    applyTheme(key)
+                    hideSheet()
+                })
+            }
+            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
+        }
+    }
+
+    private fun showGeoSheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Геолокация", palette))
+            val presets = listOf(
+                "Отключена" to "off",
+                "Берлин" to "berlin",
+                "Варшава" to "warsaw",
+                "Токио" to "tokyo",
+                "Нью-Йорк" to "ny"
+            )
+            presets.forEach { (label, key) ->
+                container.addView(makeButton(label, palette) {
+                    prefs.edit().putString("geo_mode", key).apply()
+                    Toast.makeText(this, "Геолокация: $label", Toast.LENGTH_SHORT).show()
+                    hideSheet()
+                })
+            }
+            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
+        }
+    }
+
+    private fun showProxySheet() {
+        showSheet { container, palette ->
+            container.addView(makeTitle("Прокси-сервер", palette))
+            val proxyInput = makeInput(
+                "Например: socks5://127.0.0.1:9050",
+                prefs.getString("proxy_rule", "") ?: "",
+                palette
+            )
+            container.addView(proxyInput)
+
+            container.addView(makeButton("Применить", palette) {
+                val rule = proxyInput.text.toString().trim()
+                prefs.edit().putString("proxy_rule", rule).apply()
+                applySavedProxy()
+                hideSheet()
+            })
+            container.addView(makeButton("Отключить прокси-сервер", palette) {
+                prefs.edit().remove("proxy_rule").apply()
+                clearProxy()
+                hideSheet()
+            })
+            container.addView(makeButton("Назад", palette) { showSettingsSheet() })
+        }
+    }
+
+    private fun applySavedProxy() {
+        val rule = prefs.getString("proxy_rule", "")?.trim().orEmpty()
+        if (rule.isEmpty()) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            Toast.makeText(this, "Системный WebView не поддерживает прокси-сервер", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val config = ProxyConfig.Builder().addProxyRule(rule).build()
+            ProxyController.getInstance().setProxyOverride(config, Executors.newSingleThreadExecutor()) {}
+            Toast.makeText(this, "Прокси-сервер подключён", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка адреса прокси-сервера", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun clearProxy() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(Executors.newSingleThreadExecutor()) {}
+        }
+        Toast.makeText(this, "Прокси-сервер отключён", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun getCurrentPalette(): ThemePalette = when (prefs.getString("theme", "gray")) {
+        "black" -> ThemePalette(
+            bg = Color.parseColor("#0A0A0C"),
+            surface = Color.parseColor("#16161A"),
+            inputBg = Color.parseColor("#24242A"),
+            text = Color.WHITE,
+            subText = Color.parseColor("#9C9CA8"),
+            accent = Color.parseColor("#3B3B45")
+        )
+        "white" -> ThemePalette(
+            bg = Color.parseColor("#F4F4F6"),
+            surface = Color.parseColor("#FFFFFF"),
+            inputBg = Color.parseColor("#E6E6EC"),
+            text = Color.parseColor("#1A1A1F"),
+            subText = Color.parseColor("#666672"),
+            accent = Color.parseColor("#D6D6E0")
+        )
+        "red" -> ThemePalette(
+            bg = Color.parseColor("#210D10"),
+            surface = Color.parseColor("#2E1318"),
+            inputBg = Color.parseColor("#421C23"),
+            text = Color.parseColor("#FFF2F2"),
+            subText = Color.parseColor("#C99CA2"),
+            accent = Color.parseColor("#7A2330")
+        )
+        else -> ThemePalette(
+            bg = Color.parseColor("#1E1E22"),
+            surface = Color.parseColor("#2A2A30"),
+            inputBg = Color.parseColor("#3A3A44"),
+            text = Color.WHITE,
+            subText = Color.parseColor("#B0B0BC"),
+            accent = Color.parseColor("#4B4B57")
+        )
+    }
+
+    private fun applyTheme(themeKey: String) {
+        val p = getCurrentPalette()
+        rootLayout.setBackgroundColor(p.bg)
+        topBar.setBackgroundColor(p.surface)
+        urlInput.background = roundedRect(p.inputBg, 14f)
+        urlInput.setTextColor(p.text)
+        urlInput.setHintTextColor(p.subText)
+        btnGo.background = roundedRect(p.accent, 14f)
+        btnGo.setTextColor(p.text)
+        btnSettings.setTextColor(p.text)
+        updateLinkCheckBadge(currentUrl)
+    }
+
+    private fun clearAllData() {
         webView.clearCache(true)
         webView.clearHistory()
         webView.clearFormData()
+        clearSandboxData()
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
     }
 
     override fun onDestroy() {
-        clearBrowserData()
-        webView.destroy()
+        clearAllData()
         super.onDestroy()
     }
+
+    override fun onBackPressed() {
+        val active = if (inSandbox) sandboxWebView else webView
+        when {
+            bottomSheet.visibility == View.VISIBLE -> hideSheet()
+            active.canGoBack() -> active.goBack()
+            else -> super.onBackPressed()
+        }
+    }
+
+    // Вспомогательные элементы интерфейса
+    private fun makeTitle(text: String, p: ThemePalette) = TextView(this).apply {
+        this.text = text
+        setTextColor(p.text)
+        textSize = 18f
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, 0, 0, dp(12))
+    }
+
+    private fun makeBody(text: String, p: ThemePalette, isSub: Boolean = false) = TextView(this).apply {
+        this.text = text
+        setTextColor(if (isSub) p.subText else p.text)
+        textSize = if (isSub) 12.5f else 14f
+        setPadding(0, 0, 0, dp(12))
+    }
+
+    private fun makeButton(text: String, p: ThemePalette, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextColor(p.text)
+        textSize = 15f
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundedRect(p.inputBg, 14f)
+        setPadding(dp(16), dp(13), dp(16), dp(13))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun makeInput(hint: String, value: String, p: ThemePalette, type: Int = InputType.TYPE_CLASS_TEXT) =
+        EditText(this).apply {
+            this.hint = hint
+            setText(value)
+            inputType = type
+            setTextColor(p.text)
+            setHintTextColor(p.subText)
+            background = roundedRect(p.inputBg, 12f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+    private fun roundedRect(color: Int, radiusDp: Float) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dpF(radiusDp)
+    }
+
+    private fun roundedTopRect(color: Int, radiusDp: Float) = GradientDrawable().apply {
+        setColor(color)
+        val r = dpF(radiusDp)
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 }
