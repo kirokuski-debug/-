@@ -1,3 +1,29 @@
+name: Build Serost Browser APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Rename cat icons
         run: |
           cd app/src/main/res/drawable
@@ -11,3 +37,12 @@
           [ -f "IMG_20261219_114345_193.jpg" ] && mv "IMG_20261219_114345_193.jpg" "cat_calico.jpg" || true
           [ -f "IMG_20261219_114345_334.jpg" ] && mv "IMG_20261219_114345_334.jpg" "cat_siamese.jpg" || true
           [ -f "IMG_20261219_114345_578.jpg" ] && mv "IMG_20261219_114345_578.jpg" "cat_spotted.jpg" || true
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: serost-browser-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
