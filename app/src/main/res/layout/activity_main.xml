@@ -36,32 +36,52 @@
                     android:scaleType="centerCrop" />
             </FrameLayout>
 
-            <!-- Строка поиска и кнопки -->
+            <!-- Строка поиска с переключателем поисковика слева (как в Firefox) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <EditText
-                    android:id="@+id/urlInput"
+                <LinearLayout
+                    android:id="@+id/searchBarContainer"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="42dp"
                     android:layout_weight="1"
-                    android:hint="Поиск или адрес сайта"
-                    android:imeOptions="actionGo"
-                    android:inputType="textUri"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:singleLine="true"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#9A9AA4"
-                    android:textSize="14sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp">
+
+                    <ImageView
+                        android:id="@+id/btnSearchEngine"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:contentDescription="Выбор поисковой системы"
+                        android:padding="5dp"
+                        android:scaleType="fitCenter" />
+
+                    <EditText
+                        android:id="@+id/urlInput"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="Поиск или адрес сайта"
+                        android:imeOptions="actionGo"
+                        android:inputType="textUri"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:singleLine="true"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#9A9AA4"
+                        android:textSize="14sp" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnGo"
                     android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_height="42dp"
                     android:layout_marginStart="6dp"
                     android:gravity="center"
                     android:text="→"
@@ -119,6 +139,22 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- Плашка предупреждения для сайтов без HTTPS -->
+        <TextView
+            android:id="@+id/httpWarningBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#5C1F24"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp"
+            android:text="Серость не рекомендует этот сайт, советуем включить VPN перед заходом"
+            android:textColor="#FFD6D9"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <!-- Индикатор песочницы для Яндекса -->
         <TextView
