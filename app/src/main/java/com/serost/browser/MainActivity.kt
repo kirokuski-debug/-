@@ -4,8 +4,14 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -21,16 +27,21 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import java.util.concurrent.Executors
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: FrameLayout
     private lateinit var topBar: LinearLayout
-    private lateinit var btnLinkCheck: TextView
+    private lateinit var catAvatarTop: ImageView
     private lateinit var urlInput: EditText
     private lateinit var btnGo: TextView
-    private lateinit var btnMute: TextView
-    private lateinit var btnSettings: TextView
+    private lateinit var btnMute: ImageView
+    private lateinit var btnSettings: ImageView
+    private lateinit var btnLinkCheck: LinearLayout
+    private lateinit var linkCheckDot: View
+    private lateinit var linkCheckText: TextView
     private lateinit var sandboxBanner: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var webView: WebView
@@ -79,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         bindViews()
         setupWebViews()
         setupListeners()
+        updateTopCatAvatar()
         applyTheme(prefs.getString("theme", "gray") ?: "gray")
         applySavedProxy()
 
@@ -89,11 +101,14 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         rootLayout = findViewById(R.id.rootLayout)
         topBar = findViewById(R.id.topBar)
-        btnLinkCheck = findViewById(R.id.btnLinkCheck)
+        catAvatarTop = findViewById(R.id.catAvatarTop)
         urlInput = findViewById(R.id.urlInput)
         btnGo = findViewById(R.id.btnGo)
         btnMute = findViewById(R.id.btnMute)
         btnSettings = findViewById(R.id.btnSettings)
+        btnLinkCheck = findViewById(R.id.btnLinkCheck)
+        linkCheckDot = findViewById(R.id.linkCheckDot)
+        linkCheckText = findViewById(R.id.linkCheckText)
         sandboxBanner = findViewById(R.id.sandboxBanner)
         progressBar = findViewById(R.id.progressBar)
         webView = findViewById(R.id.webView)
@@ -101,6 +116,17 @@ class MainActivity : AppCompatActivity() {
         sheetOverlay = findViewById(R.id.sheetOverlay)
         bottomSheet = findViewById(R.id.bottomSheet)
         sheetContent = findViewById(R.id.sheetContent)
+    }
+
+    private fun updateTopCatAvatar() {
+        val selectedId = prefs.getString("selected_icon", "cat_gray") ?: "cat_gray"
+        val resId = catDrawables.find { it.first == selectedId }?.second ?: R.drawable.cat_gray
+        catAvatarTop.setImageResource(resId)
+        catAvatarTop.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(getCurrentPalette().inputBg)
+        }
+        catAvatarTop.clipToOutline = true
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -160,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             val loaded = url ?: return
             currentUrl = loaded
             urlInput.setText(loaded)
-            updateLinkCheckBadge(loaded)
+            updateLinkCheckBar(loaded)
             progressBar.visibility = View.GONE
             if (isMuted) {
                 injectMuteScript(view)
@@ -188,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        catAvatarTop.setOnClickListener { showIconPickerSheet() }
         btnGo.setOnClickListener { handleUrlInput() }
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -198,7 +225,7 @@ class MainActivity : AppCompatActivity() {
 
         btnMute.setOnClickListener {
             isMuted = !isMuted
-            btnMute.text = if (isMuted) "🔇" else "🔊"
+            updateToolbarIcons()
             val active = if (inSandbox) sandboxWebView else webView
             if (isMuted) {
                 injectMuteScript(active)
@@ -213,6 +240,14 @@ class MainActivity : AppCompatActivity() {
         sheetOverlay.setOnClickListener { hideSheet() }
     }
 
+    private fun updateToolbarIcons() {
+        val p = getCurrentPalette()
+        btnMute.setImageDrawable(SpeakerIconDrawable(p.text, isMuted))
+        btnMute.background = roundedRect(p.inputBg, 10f)
+        btnSettings.setImageDrawable(GearIconDrawable(p.text))
+        btnSettings.background = roundedRect(p.inputBg, 10f)
+    }
+
     private fun handleUrlInput() {
         val raw = urlInput.text.toString().trim()
         if (raw.isEmpty()) return
@@ -225,7 +260,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadTargetUrl(url: String) {
-        updateLinkCheckBadge(url)
+        updateLinkCheckBar(url)
         if (isYandexUrl(url)) {
             enterSandboxAndLoad(url)
         } else {
@@ -280,29 +315,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Проверка безопасности ссылки
-    private fun analyzeUrl(url: String): Pair<String, String> {
-        if (url.isBlank()) return "—" to "Адрес не указан."
+    private fun analyzeUrl(url: String): Pair<Int, String> {
+        if (url.isBlank()) return Color.parseColor("#6C6C78") to "Проверка ссылки: страница ещё не открыта"
         val lower = url.lowercase()
         val isHttps = lower.startsWith("https://")
         val hasSuspicious = listOf("xn--", "free-robux", "login-verify", "bit.ly").any { lower.contains(it) }
         return when {
-            hasSuspicious -> "!" to "Подозрительная ссылка: проверьте домен вручную."
-            isYandexUrl(url) -> "П" to "Открыто в изолированном режиме (песочница)."
-            isHttps -> "✓" to "Используется защищённое соединение HTTPS."
-            else -> "!" to "Незащищённое соединение HTTP."
+            hasSuspicious -> Color.parseColor("#C94A4A") to "Подозрительная ссылка: проверьте адрес вручную"
+            isYandexUrl(url) -> Color.parseColor("#D49B35") to "Изолированный режим (песочница): Яндекс"
+            isHttps -> Color.parseColor("#47A863") to "Защищённое соединение HTTPS"
+            else -> Color.parseColor("#C94A4A") to "Незащищённое соединение HTTP"
         }
     }
 
-    private fun updateLinkCheckBadge(url: String) {
-        val (symbol, _) = analyzeUrl(url)
-        btnLinkCheck.text = symbol
-        val bgColor = when (symbol) {
-            "✓" -> Color.parseColor("#2E6F40")
-            "П" -> Color.parseColor("#7D5A1E")
-            "!" -> Color.parseColor("#8B2C2C")
-            else -> Color.parseColor("#44444D")
+    private fun updateLinkCheckBar(url: String) {
+        val p = getCurrentPalette()
+        val (dotColor, message) = analyzeUrl(url)
+        btnLinkCheck.background = roundedRect(p.inputBg, 10f)
+        linkCheckDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(dotColor)
         }
-        btnLinkCheck.background = roundedRect(bgColor, 10f)
+        linkCheckText.text = message
+        linkCheckText.setTextColor(p.subText)
     }
 
     private fun getSearchHomeUrl(): String = when (prefs.getString("search_engine", "ddg")) {
@@ -434,6 +469,7 @@ class MainActivity : AppCompatActivity() {
                     clipToOutline = true
                     setOnClickListener {
                         prefs.edit().putString("selected_icon", catId).apply()
+                        updateTopCatAvatar()
                         switchLauncherIcon(catId)
                         Toast.makeText(this@MainActivity, "Иконка обновлена", Toast.LENGTH_SHORT).show()
                         hideSheet()
@@ -595,8 +631,9 @@ class MainActivity : AppCompatActivity() {
         urlInput.setHintTextColor(p.subText)
         btnGo.background = roundedRect(p.accent, 14f)
         btnGo.setTextColor(p.text)
-        btnSettings.setTextColor(p.text)
-        updateLinkCheckBadge(currentUrl)
+        updateToolbarIcons()
+        updateTopCatAvatar()
+        updateLinkCheckBar(currentUrl)
     }
 
     private fun clearAllData() {
@@ -681,4 +718,107 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * resources.displayMetrics.density
+
+    // Векторная иконка динамика (без эмодзи)
+    private class SpeakerIconDrawable(color: Int, private val muted: Boolean) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            strokePaint.strokeWidth = (minOf(w, h) * 0.09f).coerceAtLeast(2f)
+
+            val path = Path().apply {
+                moveTo(w * 0.14f, h * 0.36f)
+                lineTo(w * 0.34f, h * 0.36f)
+                lineTo(w * 0.54f, h * 0.18f)
+                lineTo(w * 0.54f, h * 0.82f)
+                lineTo(w * 0.34f, h * 0.64f)
+                lineTo(w * 0.14f, h * 0.64f)
+                close()
+            }
+            canvas.drawPath(path, fillPaint)
+
+            if (muted) {
+                canvas.drawLine(w * 0.66f, h * 0.34f, w * 0.90f, h * 0.66f, strokePaint)
+                canvas.drawLine(w * 0.90f, h * 0.34f, w * 0.66f, h * 0.66f, strokePaint)
+            } else {
+                canvas.drawArc(
+                    w * 0.44f, h * 0.30f, w * 0.74f, h * 0.70f,
+                    -50f, 100f, false, strokePaint
+                )
+                canvas.drawArc(
+                    w * 0.34f, h * 0.16f, w * 0.90f, h * 0.84f,
+                    -50f, 100f, false, strokePaint
+                )
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            strokePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            strokePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    // Векторная иконка шестерёнки настроек (без эмодзи)
+    private class GearIconDrawable(color: Int) : Drawable() {
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            val cx = w / 2f
+            val cy = h / 2f
+            val size = minOf(w, h)
+            val outerR = size * 0.44f
+            val innerR = size * 0.28f
+            val holeR = size * 0.15f
+
+            strokePaint.strokeWidth = (size * 0.11f).coerceAtLeast(2f)
+            canvas.drawCircle(cx, cy, innerR, strokePaint)
+
+            strokePaint.strokeWidth = (size * 0.12f).coerceAtLeast(2f)
+            for (i in 0 until 8) {
+                val angle = Math.toRadians((i * 45).toDouble())
+                val x1 = cx + (innerR * 1.05f * cos(angle)).toFloat()
+                val y1 = cy + (innerR * 1.05f * sin(angle)).toFloat()
+                val x2 = cx + (outerR * cos(angle)).toFloat()
+                val y2 = cy + (outerR * sin(angle)).toFloat()
+                canvas.drawLine(x1, y1, x2, y2, strokePaint)
+            }
+            canvas.drawCircle(cx, cy, holeR, strokePaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            strokePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            strokePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
 }
